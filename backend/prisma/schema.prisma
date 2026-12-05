@@ -1,0 +1,691 @@
+datasource db {
+  provider = "postgresql"
+}
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+enum PlanTier {
+  FREE
+  PRO
+  TEAM
+}
+
+enum MembershipRole {
+  OWNER
+  ADMIN
+  MANAGER
+  REP
+  VIEWER
+}
+
+enum MembershipStatus {
+  INVITED
+  ACTIVE
+  SUSPENDED
+}
+
+enum LeadSource {
+  WEB_FORM
+  CSV_IMPORT
+  REFERRAL
+  LINKEDIN
+  OUTBOUND
+  MANUAL
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  UNQUALIFIED
+  CONVERTED
+}
+
+enum AiScoreTier {
+  HOT
+  WARM
+  COLD
+}
+
+enum ContactLifecycle {
+  SUBSCRIBER
+  OPPORTUNITY
+  CUSTOMER
+  EVANGELIST
+}
+
+enum DealStatus {
+  OPEN
+  WON
+  LOST
+}
+
+enum TaskType {
+  CALL
+  EMAIL
+  MEETING
+  FOLLOW_UP
+  DEMO
+  OTHER
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum ActivityType {
+  NOTE
+  EMAIL_SENT
+  EMAIL_DRAFTED
+  CALL_LOGGED
+  STAGE_CHANGED
+  TASK_COMPLETED
+  AI_SCORED
+  LEAD_CONVERTED
+  CSV_IMPORTED
+}
+
+enum EmailCategory {
+  COLD_OUTREACH
+  FOLLOW_UP
+  PROPOSAL
+  RENEWAL
+  CHECK_IN
+}
+
+enum EmailTone {
+  FORMAL
+  FRIENDLY
+  CONCISE
+  PERSUASIVE
+}
+
+enum EmailDraftStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  SENT
+  FAILED
+}
+
+enum AiFeature {
+  LEAD_SCORE
+  CUSTOMER_SUMMARY
+  FOLLOW_UP_EMAIL
+  NEXT_BEST_ACTION
+}
+
+enum AiProviderMode {
+  LIVE_GEMINI
+  SANDBOX
+}
+
+enum AiExecutionStatus {
+  SUCCESS
+  VALIDATION_ERROR
+  FALLBACK
+  FAILED
+}
+
+enum ImportEntityType {
+  LEAD
+  CONTACT
+  COMPANY
+}
+
+enum ImportJobStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  PARTIAL_FAILURE
+  FAILED
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+}
+
+enum InvoiceStatus {
+  DRAFT
+  OPEN
+  PAID
+  VOID
+}
+
+model Organization {
+  id                      String   @id @default(uuid()) @db.Uuid
+  name                    String   @db.VarChar(120)
+  slug                    String   @unique @db.VarChar(80)
+  planTier                PlanTier @default(FREE) @map("plan_tier")
+  billingEmail            String   @map("billing_email") @db.VarChar(255)
+  stripeCustomerId        String?  @unique @map("stripe_customer_id") @db.VarChar(120)
+  aiMonthlyTokenLimit     Int      @default(50000) @map("ai_monthly_token_limit")
+  aiTokensUsedThisPeriod  Int      @default(0) @map("ai_tokens_used_this_period")
+  defaultCurrency         String   @default("USD") @map("default_currency") @db.Char(3)
+  timezone                String   @default("UTC") @db.VarChar(64)
+  createdAt               DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  memberships     Membership[]
+  refreshSessions RefreshSession[]
+  companies       Company[]
+  leads           Lead[]
+  contacts        Contact[]
+  pipelines       Pipeline[]
+  pipelineStages  PipelineStage[]
+  deals           Deal[]
+  tasks           Task[]
+  activities      Activity[]
+  emailTemplates  EmailTemplate[]
+  emailDrafts     EmailDraft[]
+  aiExecutionLogs AiExecutionLog[]
+  importJobs      ImportJob[]
+  subscription    Subscription?
+  billingInvoices BillingInvoice[]
+  auditLogs       AuditLog[]
+  idempotencyKeys IdempotencyRecord[]
+
+  @@map("organizations")
+}
+
+model User {
+  id                     String    @id @default(uuid()) @db.Uuid
+  email                  String    @unique @db.VarChar(255)
+  passwordHash           String    @map("password_hash")
+  fullName               String    @map("full_name") @db.VarChar(120)
+  avatarUrl              String?   @map("avatar_url")
+  isActive               Boolean   @default(true) @map("is_active")
+  passwordResetTokenHash String?   @map("password_reset_token_hash")
+  passwordResetExpiresAt DateTime? @map("password_reset_expires_at") @db.Timestamptz(6)
+  lastLoginAt            DateTime? @map("last_login_at") @db.Timestamptz(6)
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  memberships       Membership[]
+  invitedMembers    Membership[]     @relation("InvitedBy")
+  refreshSessions   RefreshSession[]
+  ownedCompanies    Company[]        @relation("CompanyOwner")
+  ownedLeads        Lead[]           @relation("LeadOwner")
+  ownedContacts     Contact[]        @relation("ContactOwner")
+  ownedDeals        Deal[]           @relation("DealOwner")
+  assignedTasks     Task[]           @relation("TaskAssignee")
+  createdTasks      Task[]           @relation("TaskCreator")
+  activities        Activity[]       @relation("ActivityActor")
+  emailTemplates    EmailTemplate[]  @relation("TemplateCreator")
+  authoredDrafts    EmailDraft[]     @relation("DraftAuthor")
+  approvedDrafts    EmailDraft[]     @relation("DraftApprover")
+  aiExecutionLogs   AiExecutionLog[]
+  importJobs        ImportJob[]
+  auditLogs         AuditLog[]
+
+  @@map("users")
+}
+
+model Membership {
+  id             String           @id @default(uuid()) @db.Uuid
+  organizationId String           @map("organization_id") @db.Uuid
+  userId         String           @map("user_id") @db.Uuid
+  role           MembershipRole   @default(REP)
+  status         MembershipStatus @default(ACTIVE)
+  invitedById    String?          @map("invited_by_id") @db.Uuid
+  joinedAt       DateTime         @default(now()) @map("joined_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invitedBy    User?        @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+model RefreshSession {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  familyId       String    @map("family_id") @db.Uuid
+  tokenHash      String    @unique @map("token_hash") @db.VarChar(128)
+  userAgent      String?   @map("user_agent") @db.VarChar(255)
+  ipAddress      String?   @map("ip_address") @db.VarChar(45)
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([userId, organizationId])
+  @@index([familyId])
+  @@map("refresh_sessions")
+}
+
+model Company {
+  id                 String    @id @default(uuid()) @db.Uuid
+  organizationId     String    @map("organization_id") @db.Uuid
+  ownerId            String?   @map("owner_id") @db.Uuid
+  name               String    @db.VarChar(160)
+  domain             String?   @db.VarChar(160)
+  industry           String?   @db.VarChar(80)
+  sizeBand           String?   @map("size_band") @db.VarChar(40)
+  annualRevenueCents BigInt?   @map("annual_revenue_cents")
+  website            String?   @db.VarChar(255)
+  city               String?   @db.VarChar(80)
+  country            String?   @db.VarChar(80)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt          DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  owner        User?        @relation("CompanyOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  leads        Lead[]
+  contacts     Contact[]
+  deals        Deal[]
+
+  @@index([organizationId, name])
+  @@map("companies")
+}
+
+model Lead {
+  id                  String       @id @default(uuid()) @db.Uuid
+  organizationId      String       @map("organization_id") @db.Uuid
+  companyId           String?      @map("company_id") @db.Uuid
+  ownerId             String?      @map("owner_id") @db.Uuid
+  firstName           String       @map("first_name") @db.VarChar(80)
+  lastName            String       @map("last_name") @db.VarChar(80)
+  email               String       @db.VarChar(255)
+  phone               String?      @db.VarChar(40)
+  jobTitle            String?      @map("job_title") @db.VarChar(120)
+  companyNameRaw      String?      @map("company_name_raw") @db.VarChar(160)
+  source              LeadSource   @default(MANUAL)
+  status              LeadStatus   @default(NEW)
+  estimatedValueCents Int          @default(0) @map("estimated_value_cents")
+  aiScore             Int?         @map("ai_score") @db.SmallInt
+  aiScoreTier         AiScoreTier? @map("ai_score_tier")
+  aiScoreRationale    Json?        @map("ai_score_rationale")
+  aiLastScoredAt      DateTime?    @map("ai_last_scored_at") @db.Timestamptz(6)
+  tags                String[]     @default([])
+  customFields        Json         @default("{}") @map("custom_fields")
+  convertedContactId  String?      @map("converted_contact_id") @db.Uuid
+  convertedDealId     String?      @map("converted_deal_id") @db.Uuid
+  convertedAt         DateTime?    @map("converted_at") @db.Timestamptz(6)
+  createdAt           DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt           DateTime?    @map("deleted_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company      Company?     @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  owner        User?        @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  tasks        Task[]
+  activities   Activity[]
+  emailDrafts  EmailDraft[]
+
+  @@index([organizationId, status, ownerId])
+  @@index([organizationId, aiScore, createdAt])
+  @@map("leads")
+}
+
+model Contact {
+  id                 String           @id @default(uuid()) @db.Uuid
+  organizationId     String           @map("organization_id") @db.Uuid
+  companyId          String?          @map("company_id") @db.Uuid
+  ownerId            String?          @map("owner_id") @db.Uuid
+  firstName          String           @map("first_name") @db.VarChar(80)
+  lastName           String           @map("last_name") @db.VarChar(80)
+  email              String           @db.VarChar(255)
+  phone              String?          @db.VarChar(40)
+  jobTitle           String?          @map("job_title") @db.VarChar(120)
+  linkedinUrl        String?          @map("linkedin_url") @db.VarChar(255)
+  lifecycleStage     ContactLifecycle @default(OPPORTUNITY) @map("lifecycle_stage")
+  aiSummary          Json?            @map("ai_summary")
+  aiSummaryUpdatedAt DateTime?        @map("ai_summary_updated_at") @db.Timestamptz(6)
+  lastContactedAt    DateTime?        @map("last_contacted_at") @db.Timestamptz(6)
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt          DateTime?        @map("deleted_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  company      Company?     @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  owner        User?        @relation("ContactOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  deals        Deal[]
+  tasks        Task[]
+  activities   Activity[]
+  emailDrafts  EmailDraft[]
+
+  @@index([organizationId, email])
+  @@map("contacts")
+}
+
+model Pipeline {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  name           String   @db.VarChar(100)
+  isDefault      Boolean  @default(false) @map("is_default")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  stages       PipelineStage[]
+  deals        Deal[]
+
+  @@index([organizationId])
+  @@map("pipelines")
+}
+
+model PipelineStage {
+  id             String  @id @default(uuid()) @db.Uuid
+  organizationId String  @map("organization_id") @db.Uuid
+  pipelineId     String  @map("pipeline_id") @db.Uuid
+  name           String  @db.VarChar(80)
+  slug           String  @db.VarChar(80)
+  position       Int     @db.SmallInt
+  winProbability Int     @map("win_probability") @db.SmallInt
+  colorHex       String  @default("#2563EB") @map("color_hex") @db.Char(7)
+  isWonStage     Boolean @default(false) @map("is_won_stage")
+  isLostStage    Boolean @default(false) @map("is_lost_stage")
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  pipeline     Pipeline     @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  deals        Deal[]
+
+  @@unique([pipelineId, position])
+  @@index([organizationId, pipelineId])
+  @@map("pipeline_stages")
+}
+
+model Deal {
+  id                String     @id @default(uuid()) @db.Uuid
+  organizationId    String     @map("organization_id") @db.Uuid
+  pipelineId        String     @map("pipeline_id") @db.Uuid
+  stageId           String     @map("stage_id") @db.Uuid
+  companyId         String?    @map("company_id") @db.Uuid
+  primaryContactId  String?    @map("primary_contact_id") @db.Uuid
+  ownerId           String?    @map("owner_id") @db.Uuid
+  title             String     @db.VarChar(160)
+  amountCents       Int        @default(0) @map("amount_cents")
+  currency          String     @default("USD") @db.Char(3)
+  probability       Int        @default(25) @db.SmallInt
+  expectedCloseDate DateTime?  @map("expected_close_date") @db.Date
+  actualCloseDate   DateTime?  @map("actual_close_date") @db.Timestamptz(6)
+  status            DealStatus @default(OPEN)
+  lostReason        String?    @map("lost_reason") @db.VarChar(160)
+  positionInStage   Int        @default(0) @map("position_in_stage")
+  aiSummary         Json?      @map("ai_summary")
+  lastActivityAt    DateTime   @default(now()) @map("last_activity_at") @db.Timestamptz(6)
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt         DateTime?  @map("deleted_at") @db.Timestamptz(6)
+
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  pipeline       Pipeline      @relation(fields: [pipelineId], references: [id], onDelete: Restrict)
+  stage          PipelineStage @relation(fields: [stageId], references: [id], onDelete: Restrict)
+  company        Company?      @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  primaryContact Contact?      @relation(fields: [primaryContactId], references: [id], onDelete: SetNull)
+  owner          User?         @relation("DealOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  tasks          Task[]
+  activities     Activity[]
+  emailDrafts    EmailDraft[]
+
+  @@index([organizationId, pipelineId, stageId, positionInStage])
+  @@index([organizationId, status, actualCloseDate])
+  @@map("deals")
+}
+
+model Task {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  assigneeId     String       @map("assignee_id") @db.Uuid
+  createdById    String?      @map("created_by_id") @db.Uuid
+  leadId         String?      @map("lead_id") @db.Uuid
+  contactId      String?      @map("contact_id") @db.Uuid
+  dealId         String?      @map("deal_id") @db.Uuid
+  title          String       @db.VarChar(160)
+  description    String?
+  taskType       TaskType     @default(FOLLOW_UP) @map("task_type")
+  priority       TaskPriority @default(MEDIUM)
+  status         TaskStatus   @default(TODO)
+  dueAt          DateTime     @map("due_at") @db.Timestamptz(6)
+  reminderAt     DateTime?    @map("reminder_at") @db.Timestamptz(6)
+  reminderSentAt DateTime?    @map("reminder_sent_at") @db.Timestamptz(6)
+  completedAt    DateTime?    @map("completed_at") @db.Timestamptz(6)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  assignee     User         @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: Cascade)
+  createdBy    User?        @relation("TaskCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  lead         Lead?        @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  contact      Contact?     @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  deal         Deal?        @relation(fields: [dealId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, assigneeId, status, dueAt])
+  @@map("tasks")
+}
+
+model Activity {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  actorId        String?      @map("actor_id") @db.Uuid
+  leadId         String?      @map("lead_id") @db.Uuid
+  contactId      String?      @map("contact_id") @db.Uuid
+  dealId         String?      @map("deal_id") @db.Uuid
+  activityType   ActivityType @map("activity_type")
+  subject        String       @db.VarChar(200)
+  body           String?
+  metadata       Json         @default("{}")
+  occurredAt     DateTime     @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actor        User?        @relation("ActivityActor", fields: [actorId], references: [id], onDelete: SetNull)
+  lead         Lead?        @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  contact      Contact?     @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  deal         Deal?        @relation(fields: [dealId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, dealId, occurredAt])
+  @@index([organizationId, leadId, occurredAt])
+  @@index([organizationId, contactId, occurredAt])
+  @@map("activities")
+}
+
+model EmailTemplate {
+  id              String        @id @default(uuid()) @db.Uuid
+  organizationId  String        @map("organization_id") @db.Uuid
+  createdById     String?       @map("created_by_id") @db.Uuid
+  name            String        @db.VarChar(120)
+  category        EmailCategory
+  subjectTemplate String        @map("subject_template") @db.VarChar(200)
+  bodyTemplate    String        @map("body_template")
+  variables       String[]      @default([])
+  isShared        Boolean       @default(true) @map("is_shared")
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy    User?        @relation("TemplateCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  drafts       EmailDraft[]
+
+  @@index([organizationId, category])
+  @@map("email_templates")
+}
+
+model EmailDraft {
+  id                String           @id @default(uuid()) @db.Uuid
+  organizationId    String           @map("organization_id") @db.Uuid
+  authorId          String           @map("author_id") @db.Uuid
+  templateId        String?          @map("template_id") @db.Uuid
+  leadId            String?          @map("lead_id") @db.Uuid
+  contactId         String?          @map("contact_id") @db.Uuid
+  dealId            String?          @map("deal_id") @db.Uuid
+  recipientEmail    String           @map("recipient_email") @db.VarChar(255)
+  subject           String           @db.VarChar(200)
+  bodyText          String           @map("body_text")
+  bodyHtml          String           @map("body_html")
+  tone              EmailTone        @default(FRIENDLY)
+  status            EmailDraftStatus @default(DRAFT)
+  generatedByAi     Boolean          @default(false) @map("generated_by_ai")
+  aiPromptVersion   String?          @map("ai_prompt_version") @db.VarChar(40)
+  approvedById      String?          @map("approved_by_id") @db.Uuid
+  approvedAt        DateTime?        @map("approved_at") @db.Timestamptz(6)
+  sentAt            DateTime?        @map("sent_at") @db.Timestamptz(6)
+  providerMessageId String?          @map("provider_message_id") @db.VarChar(160)
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  author       User           @relation("DraftAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  template     EmailTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  lead         Lead?          @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  contact      Contact?       @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  deal         Deal?          @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  approvedBy   User?          @relation("DraftApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, status, createdAt])
+  @@map("email_drafts")
+}
+
+model AiExecutionLog {
+  id                     String            @id @default(uuid()) @db.Uuid
+  organizationId         String            @map("organization_id") @db.Uuid
+  userId                 String?           @map("user_id") @db.Uuid
+  feature                AiFeature
+  promptKey              String            @map("prompt_key") @db.VarChar(64)
+  promptVersion          String            @map("prompt_version") @db.VarChar(24)
+  modelName              String            @map("model_name") @db.VarChar(64)
+  providerMode           AiProviderMode    @map("provider_mode")
+  entityType             String            @map("entity_type") @db.VarChar(32)
+  entityId               String            @map("entity_id") @db.Uuid
+  inputTokens            Int               @default(0) @map("input_tokens")
+  outputTokens           Int               @default(0) @map("output_tokens")
+  totalTokens            Int               @default(0) @map("total_tokens")
+  estimatedCostUsdMicros Int               @default(0) @map("estimated_cost_usd_micros")
+  latencyMs              Int               @map("latency_ms")
+  status                 AiExecutionStatus
+  validationPassed       Boolean           @map("validation_passed")
+  rawOutputJson          Json?             @map("raw_output_json")
+  errorMessage           String?           @map("error_message")
+  createdAt              DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, feature, createdAt])
+  @@map("ai_execution_logs")
+}
+
+model ImportJob {
+  id            String           @id @default(uuid()) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  uploadedById  String?          @map("uploaded_by_id") @db.Uuid
+  entityType    ImportEntityType @map("entity_type")
+  filename      String           @db.VarChar(255)
+  storagePath   String           @map("storage_path")
+  status        ImportJobStatus  @default(QUEUED)
+  totalRows     Int              @default(0) @map("total_rows")
+  processedRows Int              @default(0) @map("processed_rows")
+  createdRows   Int              @default(0) @map("created_rows")
+  updatedRows   Int              @default(0) @map("updated_rows")
+  skippedRows   Int              @default(0) @map("skipped_rows")
+  errorRows     Json             @default("[]") @map("error_rows")
+  columnMapping Json             @map("column_mapping")
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  completedAt   DateTime?        @map("completed_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  uploadedBy   User?        @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@map("import_jobs")
+}
+
+model Subscription {
+  id                   String             @id @default(uuid()) @db.Uuid
+  organizationId       String             @unique @map("organization_id") @db.Uuid
+  planTier             PlanTier           @default(FREE) @map("plan_tier")
+  status               SubscriptionStatus @default(ACTIVE)
+  stripeSubscriptionId String?            @unique @map("stripe_subscription_id") @db.VarChar(120)
+  seatLimit            Int                @default(2) @map("seat_limit")
+  leadLimit            Int                @default(500) @map("lead_limit")
+  aiTokenMonthlyLimit  Int                @default(50000) @map("ai_token_monthly_limit")
+  currentPeriodStart   DateTime           @default(now()) @map("current_period_start") @db.Timestamptz(6)
+  currentPeriodEnd     DateTime           @map("current_period_end") @db.Timestamptz(6)
+  cancelAtPeriodEnd    Boolean            @default(false) @map("cancel_at_period_end")
+  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  invoices     BillingInvoice[]
+
+  @@map("subscriptions")
+}
+
+model BillingInvoice {
+  id              String        @id @default(uuid()) @db.Uuid
+  organizationId  String        @map("organization_id") @db.Uuid
+  subscriptionId  String        @map("subscription_id") @db.Uuid
+  stripeInvoiceId String?       @unique @map("stripe_invoice_id") @db.VarChar(120)
+  amountCents     Int           @map("amount_cents")
+  currency        String        @default("USD") @db.Char(3)
+  status          InvoiceStatus @default(PAID)
+  periodStart     DateTime      @map("period_start") @db.Timestamptz(6)
+  periodEnd       DateTime      @map("period_end") @db.Timestamptz(6)
+  paidAt          DateTime?     @map("paid_at") @db.Timestamptz(6)
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+  @@map("billing_invoices")
+}
+
+model AuditLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  actorId        String?  @map("actor_id") @db.Uuid
+  action         String   @db.VarChar(80)
+  resourceType   String   @map("resource_type") @db.VarChar(60)
+  resourceId     String?  @map("resource_id") @db.Uuid
+  ipAddress      String?  @map("ip_address") @db.VarChar(45)
+  userAgent      String?  @map("user_agent") @db.VarChar(255)
+  diffJson       Json     @default("{}") @map("diff_json")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actor        User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@map("audit_logs")
+}
+
+model IdempotencyRecord {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  key            String   @db.VarChar(128)
+  method         String   @db.VarChar(10)
+  path           String   @db.VarChar(255)
+  statusCode     Int      @map("status_code")
+  responseBody   Json     @map("response_body")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, key, method, path])
+  @@map("idempotency_records")
+}

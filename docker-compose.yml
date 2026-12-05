@@ -1,0 +1,36 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: velocecrm_dev_password
+      POSTGRES_DB: velocecrm
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  backend:
+    build:
+      context: ./backend
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      FRONTEND_URL: http://localhost:3000
+      DATABASE_URL: postgresql://postgres:velocecrm_dev_password@postgres:5432/velocecrm?schema=public
+      REDIS_URL: redis://redis:6379
+      JWT_ACCESS_SECRET: replace-with-secure-32-byte-production-secret
+      JWT_REFRESH_SECRET: replace-with-secure-32-byte-refresh-secret
+    ports:
+      - "4000:4000"
+    depends_on:
+      - postgres
+      - redis
+
+volumes:
+  pgdata:
